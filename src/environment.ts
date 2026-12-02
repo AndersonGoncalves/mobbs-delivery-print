@@ -8,11 +8,13 @@ import axios from 'axios';
 export interface KnownEnvironment {
   name: string;
   bffUrl: string;
+  /** Pedido do usuário (02/12/2026) — produção grava `.env`; homologação, `.env-hml` (dá pra ver o ambiente pelo nome). */
+  envFileName: string;
 }
 
 export const KNOWN_ENVIRONMENTS: readonly KnownEnvironment[] = [
-  { name: 'produção', bffUrl: 'https://api.bsdelivery.com.br' },
-  { name: 'homologação', bffUrl: 'https://api-hml.bsdelivery.com.br' },
+  { name: 'produção', bffUrl: 'https://api.bsdelivery.com.br', envFileName: '.env' },
+  { name: 'homologação', bffUrl: 'https://api-hml.bsdelivery.com.br', envFileName: '.env-hml' },
 ];
 
 export type ProbeResult = 'accepted' | 'rejected' | 'unreachable';

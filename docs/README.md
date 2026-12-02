@@ -38,7 +38,7 @@ Esse link sempre aponta pra versão mais recente — não precisa escolher nada.
 `.exe` baixado: na primeira vez, ele pergunta no próprio terminal a Chave de API (a mesma gerada em
 "Impressão automática" na retaguarda), a interface da impressora e o tipo dela — e já começa a rodar.
 O servidor (produção ou homologação) não é perguntado: ele testa a chave nos dois e usa o que
-aceitar (`specs/0243`). Nas próximas vezes, não pergunta mais
+aceitar (`specs/0243`). A configuração de produção fica em `.env`; a de homologação, em `.env-hml`. Nas próximas vezes, não pergunta mais
 nada (a configuração fica salva num `.env` ao lado do `.exe`).
 
 O Windows pode mostrar um aviso do SmartScreen/Defender ("aplicativo desconhecido") por não ser um

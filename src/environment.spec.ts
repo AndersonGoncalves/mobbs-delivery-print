@@ -40,7 +40,7 @@ describe('detectEnvironment (specs/0243)', () => {
   it('AC-2: chave de produção encontra produção (testada primeiro)', async () => {
     const probe = jest.fn().mockResolvedValue('accepted');
     await expect(detectEnvironment('k', probe)).resolves.toEqual({
-      kind: 'found', environment: { name: 'produção', bffUrl: 'https://api.bsdelivery.com.br' },
+      kind: 'found', environment: { name: 'produção', bffUrl: 'https://api.bsdelivery.com.br', envFileName: '.env' },
     });
     expect(probe).toHaveBeenCalledTimes(1);
   });

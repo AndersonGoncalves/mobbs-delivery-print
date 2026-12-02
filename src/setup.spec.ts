@@ -25,16 +25,34 @@ function buildIO(answers: string[]): SetupIO & { questions: string[]; logs: stri
 const acceptedInProduction = jest.fn(async (bffUrl: string) => (bffUrl === 'https://api.bsdelivery.com.br' ? 'accepted' as const : 'rejected' as const));
 
 describe('ensureConfigured', () => {
-  it('não pergunta nada quando o .env já existe', async () => {
+  it('não pergunta nada quando o .env já existe (e devolve o caminho dele)', async () => {
     const io = buildIO([]);
-    const exists = jest.fn().mockReturnValue(true);
+    const exists = jest.fn((path: string) => path === '/configs/.env');
     const write = jest.fn();
 
-    await ensureConfigured('/configs', io, exists, write, acceptedInProduction);
+    await expect(ensureConfigured('/configs', io, exists, write, acceptedInProduction)).resolves.toBe('/configs/.env');
 
-    expect(exists).toHaveBeenCalledWith('/configs/.env');
     expect(io.questions).toHaveLength(0);
     expect(write).not.toHaveBeenCalled();
+  });
+
+  // Pedido do usuário (02/12/2026) — homologação usa `.env-hml`; com os dois na pasta, pergunta qual.
+  it('usa o .env-hml quando só ele existe', async () => {
+    const io = buildIO([]);
+    await expect(ensureConfigured('/configs', io, (path) => path === '/configs/.env-hml', jest.fn(), acceptedInProduction)).resolves.toBe('/configs/.env-hml');
+    expect(io.questions).toHaveLength(0);
+  });
+
+  it('com .env e .env-hml na mesma pasta, pergunta qual usar', async () => {
+    const io = buildIO(['3', '2']);
+    await expect(ensureConfigured('/configs', io, () => true, jest.fn(), acceptedInProduction)).resolves.toBe('/configs/.env-hml');
+    expect(io.logs).toEqual(expect.arrayContaining(['  1 = produção (.env)', '  2 = homologação (.env-hml)', 'Digite um número de 1 a 2.']));
+  });
+
+  it('a pergunta do tipo explica que Enter escolhe Epson', async () => {
+    const io = buildIO(['chave', 'MP-4200', '']);
+    await ensureConfigured('/configs', io, () => false, jest.fn().mockResolvedValue(undefined), acceptedInProduction);
+    expect(io.questions[2]).toContain('tecle Enter se for Epson');
   });
 
   it('pergunta tudo e grava o .env quando ele não existe', async () => {
@@ -116,7 +134,8 @@ describe('ensureConfigured', () => {
     await ensureConfigured('/configs', io, () => false, write, probe);
 
     expect(io.logs).toContain('Chave reconhecida no servidor de homologação (https://api-hml.bsdelivery.com.br).');
-    expect(write).toHaveBeenCalledWith('/configs/.env', expect.stringContaining('BFF_URL=https://api-hml.bsdelivery.com.br'));
+    expect(write).toHaveBeenCalledWith('/configs/.env-hml', expect.stringContaining('BFF_URL=https://api-hml.bsdelivery.com.br'));
+    expect(io.logs).toContain('Configuração salva em /configs/.env-hml.');
   });
 
   it('AC-3: chave recusada nos dois servidores avisa e pede de novo', async () => {
