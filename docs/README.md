@@ -35,9 +35,10 @@ https://github.com/AndersonGoncalves/mobbs-delivery-print/releases/latest/downlo
 ```
 
 Esse link sempre aponta pra versão mais recente — não precisa escolher nada. Dê dois cliques no
-`.exe` baixado: na primeira vez, ele pergunta no próprio terminal a URL do BFF (Enter aceita o
-padrão de produção), a Chave de API (a mesma gerada em "Impressão automática" na retaguarda), a
-interface da impressora e o tipo dela — e já começa a rodar. Nas próximas vezes, não pergunta mais
+`.exe` baixado: na primeira vez, ele pergunta no próprio terminal a Chave de API (a mesma gerada em
+"Impressão automática" na retaguarda), a interface da impressora e o tipo dela — e já começa a rodar.
+O servidor (produção ou homologação) não é perguntado: ele testa a chave nos dois e usa o que
+aceitar (`specs/0243`). Nas próximas vezes, não pergunta mais
 nada (a configuração fica salva num `.env` ao lado do `.exe`).
 
 O Windows pode mostrar um aviso do SmartScreen/Defender ("aplicativo desconhecido") por não ser um
@@ -68,8 +69,8 @@ arquivo — e o binário baixado não vem com permissão de execução. Duas for
 - **Pelo gerenciador de arquivos**: clique direito no arquivo → Propriedades → aba Permissões →
   marque "Permitir executar o arquivo como programa" → dê duplo clique nele.
 
-Na primeira execução, ele pergunta os mesmos campos do Windows (URL do BFF, Chave de API,
-interface e tipo da impressora) e grava o mesmo `.env` ao lado do binário; nas próximas vezes, não
+Na primeira execução, ele pergunta os mesmos campos do Windows (Chave de API, interface e tipo da
+impressora; o servidor vem da chave) e grava o mesmo `.env` ao lado do binário; nas próximas vezes, não
 pergunta mais nada.
 
 Pra deixar rodando sempre, sem precisar abrir manualmente: não existe uma "pasta Inicializar"

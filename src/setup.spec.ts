@@ -21,13 +21,16 @@ function buildIO(answers: string[]): SetupIO & { questions: string[]; logs: stri
   };
 }
 
+// specs/0243 — o servidor vem da chave; aqui produção aceita qualquer chave.
+const acceptedInProduction = jest.fn(async (bffUrl: string) => (bffUrl === 'https://api.bsdelivery.com.br' ? 'accepted' as const : 'rejected' as const));
+
 describe('ensureConfigured', () => {
   it('não pergunta nada quando o .env já existe', async () => {
     const io = buildIO([]);
     const exists = jest.fn().mockReturnValue(true);
     const write = jest.fn();
 
-    await ensureConfigured('/configs', io, exists, write);
+    await ensureConfigured('/configs', io, exists, write, acceptedInProduction);
 
     expect(exists).toHaveBeenCalledWith('/configs/.env');
     expect(io.questions).toHaveLength(0);
@@ -35,13 +38,14 @@ describe('ensureConfigured', () => {
   });
 
   it('pergunta tudo e grava o .env quando ele não existe', async () => {
-    const io = buildIO(['', 'minha-chave', 'printer:POS-80', '']);
+    const io = buildIO(['minha-chave', 'printer:POS-80', '']);
     const exists = jest.fn().mockReturnValue(false);
     const write = jest.fn().mockResolvedValue(undefined);
 
-    await ensureConfigured('/configs', io, exists, write);
+    await ensureConfigured('/configs', io, exists, write, acceptedInProduction);
 
-    expect(io.questions).toHaveLength(4);
+    expect(io.questions).toHaveLength(3);
+    expect(io.questions.some((question) => question.includes('URL'))).toBe(false);
     expect(write).toHaveBeenCalledWith(
       '/configs/.env',
       [
@@ -56,11 +60,11 @@ describe('ensureConfigured', () => {
   });
 
   it('repete a pergunta quando a Chave de API vem em branco', async () => {
-    const io = buildIO(['', '', '', 'chave-valida', 'printer:POS-80', 'star']);
+    const io = buildIO(['', '', 'chave-valida', 'printer:POS-80', 'star']);
     const exists = jest.fn().mockReturnValue(false);
     const write = jest.fn().mockResolvedValue(undefined);
 
-    await ensureConfigured('/configs', io, exists, write);
+    await ensureConfigured('/configs', io, exists, write, acceptedInProduction);
 
     expect(io.logs).toContain('Esse campo é obrigatório.');
     expect(write).toHaveBeenCalledWith(
@@ -71,22 +75,22 @@ describe('ensureConfigured', () => {
   });
 
   it('repete a pergunta quando o tipo da impressora é inválido', async () => {
-    const io = buildIO(['', 'chave', 'printer:POS-80', 'zebra', 'epson']);
+    const io = buildIO(['chave', 'printer:POS-80', 'zebra', 'epson']);
     const exists = jest.fn().mockReturnValue(false);
     const write = jest.fn().mockResolvedValue(undefined);
 
-    await ensureConfigured('/configs', io, exists, write);
+    await ensureConfigured('/configs', io, exists, write, acceptedInProduction);
 
     expect(io.logs).toContain('Digite "epson" ou "star".');
     expect(write).toHaveBeenCalledWith('/configs/.env', expect.stringContaining('PRINTER_TYPE=epson'));
   });
 
   it('fecha a interface de I/O mesmo se a escrita falhar', async () => {
-    const io = buildIO(['', 'chave', 'printer:POS-80', '']);
+    const io = buildIO(['chave', 'printer:POS-80', '']);
     const exists = jest.fn().mockReturnValue(false);
     const write = jest.fn().mockRejectedValue(new Error('disco cheio'));
 
-    await expect(ensureConfigured('/configs', io, exists, write)).rejects.toThrow('disco cheio');
+    await expect(ensureConfigured('/configs', io, exists, write, acceptedInProduction)).rejects.toThrow('disco cheio');
     expect(io.closed).toBe(true);
   });
 
@@ -94,13 +98,50 @@ describe('ensureConfigured', () => {
   // impressora (sem "printer:") faz a lib tratar como caminho de arquivo, nunca encontra a
   // impressora de verdade.
   it('completa "printer:" sozinho quando o usuário digita só o nome da impressora', async () => {
-    const io = buildIO(['', 'chave', 'MP-4200', '']);
+    const io = buildIO(['chave', 'MP-4200', '']);
     const exists = jest.fn().mockReturnValue(false);
     const write = jest.fn().mockResolvedValue(undefined);
 
-    await ensureConfigured('/configs', io, exists, write);
+    await ensureConfigured('/configs', io, exists, write, acceptedInProduction);
 
     expect(write).toHaveBeenCalledWith('/configs/.env', expect.stringContaining('PRINTER_INTERFACE=printer:MP-4200'));
+  });
+
+  // specs/0243 AC-1/AC-3/AC-4 — o servidor é descoberto pela chave; chave recusada ou sem conexão pede de novo.
+  it('AC-1: chave de homologação grava o servidor de homologação, sem perguntar URL', async () => {
+    const io = buildIO(['chave-hml', 'MP-4200', '']);
+    const write = jest.fn().mockResolvedValue(undefined);
+    const probe = jest.fn(async (bffUrl: string) => (bffUrl === 'https://api-hml.bsdelivery.com.br' ? 'accepted' as const : 'rejected' as const));
+
+    await ensureConfigured('/configs', io, () => false, write, probe);
+
+    expect(io.logs).toContain('Chave reconhecida no servidor de homologação (https://api-hml.bsdelivery.com.br).');
+    expect(write).toHaveBeenCalledWith('/configs/.env', expect.stringContaining('BFF_URL=https://api-hml.bsdelivery.com.br'));
+  });
+
+  it('AC-3: chave recusada nos dois servidores avisa e pede de novo', async () => {
+    const io = buildIO(['chave-errada', 'chave-certa', 'MP-4200', '']);
+    const write = jest.fn().mockResolvedValue(undefined);
+    const probe = jest.fn(async (_bffUrl: string, apiKey: string) => (apiKey === 'chave-certa' ? 'accepted' as const : 'rejected' as const));
+
+    await ensureConfigured('/configs', io, () => false, write, probe);
+
+    expect(io.logs).toContain('Chave não encontrada em produção nem em homologação — copie de novo em "Impressão automática" na retaguarda.');
+    expect(write).toHaveBeenCalledWith('/configs/.env', expect.stringContaining('PRINT_API_KEY=chave-certa'));
+  });
+
+  it('AC-4: sem conexão com nenhum servidor avisa e pede de novo, sem gravar URL errada', async () => {
+    const io = buildIO(['chave', 'chave', 'MP-4200', '']);
+    const write = jest.fn().mockResolvedValue(undefined);
+    const probe = jest.fn()
+      .mockResolvedValueOnce('unreachable').mockResolvedValueOnce('unreachable')
+      .mockResolvedValue('accepted');
+
+    await ensureConfigured('/configs', io, () => false, write, probe);
+
+    expect(io.logs).toContain('Não foi possível falar com os servidores — confira a internet deste computador e tente de novo.');
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith('/configs/.env', expect.stringContaining('BFF_URL=https://api.bsdelivery.com.br'));
   });
 });
 

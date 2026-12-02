@@ -2,6 +2,7 @@ import { config as loadDotenv } from 'dotenv';
 import { join } from 'path';
 import { loadConfig } from './config';
 import { resolveConfigDir, ensureConfigured } from './setup';
+import { describePollError } from './environment';
 import { BffClient } from './bffClient';
 import { createPrinter } from './printer';
 import { runPollCycle } from './pollCycle';
@@ -71,7 +72,8 @@ async function main() {
       // validado": um valor malformado (0, negativo, NaN) martelava o BFF sem pausa alguma.
       intervalSeconds = sanitizePollIntervalSeconds(result.pollIntervalSeconds, intervalSeconds);
     } catch (error) {
-      console.error(`Erro inesperado consultando o BFF: ${error instanceof Error ? error.message : String(error)}`);
+      // specs/0243 REQ-5 — chave recusada explica o que fazer, em vez de "Erro inesperado ... 401".
+      console.error(describePollError(error, config.bffUrl));
     } finally {
       setTimeout(tick, intervalSeconds * 1000);
     }

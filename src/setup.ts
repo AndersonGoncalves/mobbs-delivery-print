@@ -2,8 +2,8 @@ import { existsSync } from 'fs';
 import { writeFile } from 'fs/promises';
 import { createInterface } from 'readline/promises';
 import { join } from 'path';
+import { detectEnvironment, KeyProbe, probeApiKey } from './environment';
 
-const DEFAULT_BFF_URL = 'https://api.bsdelivery.com.br';
 const DEFAULT_PRINTER_TYPE = 'epson';
 
 export interface SetupIO {
@@ -80,26 +80,44 @@ function buildEnvFileContents(values: {
   ].join('\n');
 }
 
+/**
+ * specs/0243 REQ-1 a REQ-4 — pede a chave e descobre o servidor (produção/homologação) testando a chave em cada um;
+ * repete a pergunta enquanto nenhum aceitar. Nunca grava uma URL que recusou a chave.
+ */
+async function askApiKeyAndDetectServer(io: SetupIO, probe: KeyProbe): Promise<{ apiKey: string; bffUrl: string }> {
+  for (;;) {
+    const apiKey = await askRequired(io, 'Chave de API (copie em "Impressão automática" na retaguarda web): ');
+    io.log('Conferindo a chave nos servidores...');
+    const detection = await detectEnvironment(apiKey, probe);
+    if (detection.kind === 'found') {
+      io.log(`Chave reconhecida no servidor de ${detection.environment.name} (${detection.environment.bffUrl}).`);
+      return { apiKey, bffUrl: detection.environment.bffUrl };
+    }
+    if (detection.kind === 'not-found') {
+      io.log('Chave não encontrada em produção nem em homologação — copie de novo em "Impressão automática" na retaguarda.');
+    } else {
+      io.log('Não foi possível falar com os servidores — confira a internet deste computador e tente de novo.');
+    }
+  }
+}
+
 /** specs/0141-instalador-bridge-impressao REQ-4/REQ-5/REQ-6 — primeira execução sem `.env` ao
  * lado do executável pergunta a configuração interativamente e grava o `.env`; com `.env` já
- * presente, não pergunta nada (comportamento de sempre). */
+ * presente, não pergunta nada (comportamento de sempre). specs/0243 — a URL do servidor não é
+ * mais perguntada: vem da chave. */
 export async function ensureConfigured(
   configDir: string,
   io: SetupIO = buildReadlineIO(),
   exists: (path: string) => boolean = existsSync,
   write: (path: string, contents: string) => Promise<void> = (path, contents) => writeFile(path, contents, 'utf-8'),
+  probe: KeyProbe = probeApiKey,
 ): Promise<void> {
   const envPath = join(configDir, '.env');
   if (exists(envPath)) return;
 
   io.log('Primeira execução — configurando o mobbs-delivery-print.');
   try {
-    const bffUrlAnswer = (await io.question(`URL do BFF [${DEFAULT_BFF_URL}]: `)).trim();
-    const bffUrl = bffUrlAnswer || DEFAULT_BFF_URL;
-    const apiKey = await askRequired(
-      io,
-      'Chave de API (copie em "Impressão automática" na retaguarda web): ',
-    );
+    const { apiKey, bffUrl } = await askApiKeyAndDetectServer(io, probe);
     const printerInterfaceAnswer = await askRequired(
       io,
       'Interface da impressora (nome dela como aparece no Windows, ex.: MP-4200, ou tcp://192.168.0.100 pra impressora de rede): ',
