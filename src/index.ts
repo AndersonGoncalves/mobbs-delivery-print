@@ -1,7 +1,7 @@
 import { config as loadDotenv } from 'dotenv';
-import { join } from 'path';
 import { loadConfig } from './config';
 import { resolveConfigDir, ensureConfigured } from './setup';
+import { describePollError } from './environment';
 import { BffClient } from './bffClient';
 import { createPrinter } from './printer';
 import { runPollCycle } from './pollCycle';
@@ -26,8 +26,10 @@ async function main() {
   /** specs/0141-instalador-bridge-impressao REQ-4/REQ-5 — primeiro uso sem `.env` ao lado do
    * executável pergunta a configuração sozinho; com `.env` já presente, segue direto. */
   const configDir = resolveConfigDir();
-  await ensureConfigured(configDir);
-  loadDotenv({ path: join(configDir, '.env') });
+  // Pedido do usuário (02/12/2026) — `.env` (produção) ou `.env-hml` (homologação), escolhido por `ensureConfigured`.
+  const envPath = await ensureConfigured(configDir);
+  loadDotenv({ path: envPath });
+  console.log(`Configuração: ${envPath}`);
 
   const config = loadConfig();
   const bffClient = new BffClient(config);
@@ -71,7 +73,8 @@ async function main() {
       // validado": um valor malformado (0, negativo, NaN) martelava o BFF sem pausa alguma.
       intervalSeconds = sanitizePollIntervalSeconds(result.pollIntervalSeconds, intervalSeconds);
     } catch (error) {
-      console.error(`Erro inesperado consultando o BFF: ${error instanceof Error ? error.message : String(error)}`);
+      // specs/0243 REQ-5 — chave recusada explica o que fazer, em vez de "Erro inesperado ... 401".
+      console.error(describePollError(error, config.bffUrl));
     } finally {
       setTimeout(tick, intervalSeconds * 1000);
     }
