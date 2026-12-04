@@ -53,4 +53,18 @@ describe('BffClient (specs/0139-impressao-automatica-bridge)', () => {
 
     expect(http.post).toHaveBeenCalledWith('/restaurants/me/fiscal-print-queue/o-1/printed');
   });
+
+  // specs/0249 S68.
+  it('consulta e confirma a fila de avisos de cancelamento', async () => {
+    const client = new BffClient({ bffUrl: 'https://api.bsdelivery.com.br', apiKey: 'key-123' });
+    http.get.mockResolvedValue({ data: { orders: [] } });
+    http.post.mockResolvedValue({});
+
+    await expect(client.fetchPendingCancelNotices()).resolves.toEqual({ orders: [] });
+    await client.markCancelNoticePrinted('o-51');
+
+    expect(http.get).toHaveBeenCalledWith('/restaurants/me/cancel-print-queue/pending');
+    expect(http.post).toHaveBeenCalledWith('/restaurants/me/cancel-print-queue/o-51/printed');
+  });
 });
+

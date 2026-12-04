@@ -1,4 +1,7 @@
-import { ensureConfigured, normalizePrinterInterface, SetupIO } from './setup';
+import { mkdtempSync, statSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { CONFIG_FILE_MODE, createMutableOutput, ensureConfigFilePrivate, ensureConfigured, normalizePrinterInterface, SetupIO, writeConfigFile } from './setup';
 
 function buildIO(answers: string[]): SetupIO & { questions: string[]; logs: string[]; closed: boolean } {
   const questions: string[] = [];
@@ -183,3 +186,67 @@ describe('normalizePrinterInterface', () => {
     expect(normalizePrinterInterface('\\\\.\\COM1')).toBe('\\\\.\\COM1');
   });
 });
+
+describe('specs/0249 S67 — chave escondida e arquivo só do usuário', () => {
+  it('pergunta a chave de API pelo modo que não mostra o que foi colado', async () => {
+    const io = buildIO(['', 'MP-4200', '']);
+    const questionSecret = jest.fn().mockResolvedValue('chave-secreta');
+    const write = jest.fn().mockResolvedValue(undefined);
+
+    await ensureConfigured('/configs', { ...io, questionSecret, close: () => undefined }, () => false, write, acceptedInProduction);
+
+    expect(questionSecret).toHaveBeenCalledTimes(1);
+    expect(questionSecret.mock.calls[0][0]).toContain('Chave de API');
+    expect(io.questions.some((question) => question.includes('Chave de API'))).toBe(false);
+    expect(write.mock.calls[0][1]).toContain('PRINT_API_KEY=chave-secreta');
+  });
+
+  const posixOnly = process.platform === 'win32' ? it.skip : it;
+
+  posixOnly('grava o arquivo de configuração com permissão 600', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'print-s67-')), '.env-hml');
+    await writeConfigFile(path, 'PRINT_API_KEY=x\n');
+    expect(statSync(path).mode & 0o777).toBe(CONFIG_FILE_MODE);
+  });
+
+  posixOnly('ao iniciar, fecha para 600 um arquivo antigo com 664', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'print-s67-')), '.env');
+    writeFileSync(path, 'PRINT_API_KEY=x\n', { mode: 0o664 });
+    const logs: string[] = [];
+    await ensureConfigFilePrivate(path, (message) => logs.push(message), 'linux');
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(logs).toHaveLength(1);
+  });
+
+  it('arquivo já com 600 não é alterado', async () => {
+    const fs = { stat: jest.fn().mockResolvedValue({ mode: 0o100600 }), chmod: jest.fn() };
+    await ensureConfigFilePrivate('/x/.env', () => undefined, 'linux', fs);
+    expect(fs.chmod).not.toHaveBeenCalled();
+  });
+
+  it('no Windows não mexe em permissão', async () => {
+    const fs = { stat: jest.fn(), chmod: jest.fn() };
+    await ensureConfigFilePrivate('C:\\bs\\.env', () => undefined, 'win32', fs);
+    expect(fs.stat).not.toHaveBeenCalled();
+  });
+
+  it('falha ao ajustar só avisa, sem interromper', async () => {
+    const logs: string[] = [];
+    const fs = { stat: jest.fn().mockRejectedValue(new Error('EACCES')), chmod: jest.fn() };
+    await expect(ensureConfigFilePrivate('/x/.env', (message) => logs.push(message), 'linux', fs)).resolves.toBeUndefined();
+    expect(logs[0]).toContain('EACCES');
+  });
+
+  it('a saída do readline fica muda enquanto a chave é digitada', () => {
+    const written: string[] = [];
+    let muted = false;
+    const output = createMutableOutput({ write: (chunk: string) => written.push(String(chunk)) } as unknown as NodeJS.WritableStream, () => muted);
+    output.write('Interface: ');
+    muted = true;
+    output.write('CHAVE-SECRETA');
+    muted = false;
+    output.write('\n');
+    expect(written.join('')).toBe('Interface: \n');
+  });
+});
+

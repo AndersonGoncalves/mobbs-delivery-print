@@ -1,21 +1,56 @@
 import { existsSync } from 'fs';
-import { writeFile } from 'fs/promises';
+import { chmod, stat, writeFile } from 'fs/promises';
 import { createInterface } from 'readline/promises';
 import { join } from 'path';
+import { Writable } from 'stream';
 import { detectEnvironment, KeyProbe, KNOWN_ENVIRONMENTS, KnownEnvironment, probeApiKey } from './environment';
 
 const DEFAULT_PRINTER_TYPE = 'epson';
 
 export interface SetupIO {
   question(prompt: string): Promise<string>;
+  /** specs/0249 S67 (REQ-67) — pergunta sem mostrar o que é digitado/colado (a chave de API). Sem ele, cai em
+   * `question` (testes e terminais sem suporte). */
+  questionSecret?(prompt: string): Promise<string>;
   log(message: string): void;
   close(): void;
 }
 
+/** specs/0249 S67 — permissão do arquivo de configuração: só o dono do arquivo lê e grava (o computador do caixa
+ * costuma ser compartilhado e o arquivo guarda a chave de API). */
+export const CONFIG_FILE_MODE = 0o600;
+
+/** specs/0249 S67 — saída do readline que pode ficar muda: enquanto `isMuted()`, nada do eco do que é digitado ou
+ * colado chega à tela. Com `terminal: true` o próprio readline faz o eco (o terminal fica em modo cru), então
+ * silenciar esta saída basta para esconder a chave. */
+export function createMutableOutput(target: NodeJS.WritableStream, isMuted: () => boolean): Writable {
+  return new Writable({
+    write(chunk, _encoding, callback) {
+      if (!isMuted()) target.write(chunk);
+      callback();
+    },
+  });
+}
+
 function buildReadlineIO(): SetupIO {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  let muted = false;
+  const rl = createInterface({
+    input: process.stdin,
+    output: createMutableOutput(process.stdout, () => muted),
+    terminal: process.stdin.isTTY === true,
+  });
   return {
     question: (prompt: string) => rl.question(prompt),
+    questionSecret: async (prompt: string) => {
+      process.stdout.write(prompt);
+      muted = true;
+      try {
+        return await rl.question('');
+      } finally {
+        muted = false;
+        process.stdout.write('\n');
+      }
+    },
     log: (message: string) => console.log(message),
     close: () => rl.close(),
   };
@@ -32,9 +67,10 @@ export function resolveConfigDir(): string {
   return process.cwd();
 }
 
-async function askRequired(io: SetupIO, prompt: string): Promise<string> {
+async function askRequired(io: SetupIO, prompt: string, secret = false): Promise<string> {
   for (;;) {
-    const answer = (await io.question(prompt)).trim();
+    const ask = secret && io.questionSecret ? io.questionSecret.bind(io) : io.question.bind(io);
+    const answer = (await ask(prompt)).trim();
     if (answer) return answer;
     io.log('Esse campo é obrigatório.');
   }
@@ -87,7 +123,7 @@ function buildEnvFileContents(values: {
  */
 async function askApiKeyAndDetectServer(io: SetupIO, probe: KeyProbe): Promise<{ apiKey: string; environment: KnownEnvironment }> {
   for (;;) {
-    const apiKey = await askRequired(io, 'Chave de API (copie em "Impressão automática" na retaguarda web): ');
+    const apiKey = await askRequired(io, 'Chave de API (copie em "Impressão automática" na retaguarda web; ela não aparece na tela ao colar): ', true);
     io.log('Conferindo a chave nos servidores...');
     const detection = await detectEnvironment(apiKey, probe);
     if (detection.kind === 'found') {
@@ -127,7 +163,7 @@ export async function ensureConfigured(
   configDir: string,
   io: SetupIO = buildReadlineIO(),
   exists: (path: string) => boolean = existsSync,
-  write: (path: string, contents: string) => Promise<void> = (path, contents) => writeFile(path, contents, 'utf-8'),
+  write: (path: string, contents: string) => Promise<void> = writeConfigFile,
   probe: KeyProbe = probeApiKey,
 ): Promise<string> {
   try {
@@ -149,5 +185,38 @@ export async function ensureConfigured(
     return envPath;
   } finally {
     io.close();
+  }
+}
+
+/** specs/0249 S67 — grava o arquivo já com permissão 600 (e reforça com `chmod`, porque `mode` só vale na criação). */
+export async function writeConfigFile(path: string, contents: string): Promise<void> {
+  await writeFile(path, contents, { encoding: 'utf-8', mode: CONFIG_FILE_MODE });
+  if (process.platform !== 'win32') await chmod(path, CONFIG_FILE_MODE);
+}
+
+export interface FilePermissionsFs {
+  stat(path: string): Promise<{ mode: number }>;
+  chmod(path: string, mode: number): Promise<void>;
+}
+
+/**
+ * specs/0249 S67 — arquivo criado por versões antigas ficava legível por todos os usuários do computador (664). Ao
+ * iniciar, fecha a permissão para 600 se o grupo ou outros tiverem qualquer acesso. No Windows não há esse modelo
+ * de permissão: não faz nada. Falha aqui só gera aviso, nunca impede o programa de subir.
+ */
+export async function ensureConfigFilePrivate(
+  path: string,
+  log: (message: string) => void = console.log,
+  platform: NodeJS.Platform = process.platform,
+  fs: FilePermissionsFs = { stat, chmod },
+): Promise<void> {
+  if (platform === 'win32') return;
+  try {
+    const { mode } = await fs.stat(path);
+    if ((mode & 0o077) === 0) return;
+    await fs.chmod(path, CONFIG_FILE_MODE);
+    log(`Permissão de ${path} ajustada: só o seu usuário pode ler o arquivo (ele guarda a chave de API).`);
+  } catch (error) {
+    log(`Aviso: não foi possível ajustar a permissão de ${path} (${error instanceof Error ? error.message : String(error)}).`);
   }
 }
