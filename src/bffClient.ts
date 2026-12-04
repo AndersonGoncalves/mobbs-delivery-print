@@ -1,6 +1,6 @@
 import axios, { type AxiosInstance } from 'axios';
 import type { Config } from './config';
-import type { PendingFiscalReceiptsResponse, PendingOrdersResponse } from './types';
+import type { PendingCancelNoticesResponse, PendingFiscalReceiptsResponse, PendingOrdersResponse } from './types';
 
 export class BffClient {
   private readonly http: AxiosInstance;
@@ -33,5 +33,16 @@ export class BffClient {
   /** Idempotente no BFF, mesmo padrão de `markPrinted`. */
   async markFiscalPrinted(orderId: string): Promise<void> {
     await this.http.post(`/restaurants/me/fiscal-print-queue/${orderId}/printed`);
+  }
+
+  /** specs/0249 S68 — fila dos avisos de cancelamento. */
+  async fetchPendingCancelNotices(): Promise<PendingCancelNoticesResponse> {
+    const { data } = await this.http.get<PendingCancelNoticesResponse>('/restaurants/me/cancel-print-queue/pending');
+    return data;
+  }
+
+  /** Idempotente no BFF, mesmo padrão de `markPrinted`. */
+  async markCancelNoticePrinted(orderId: string): Promise<void> {
+    await this.http.post(`/restaurants/me/cancel-print-queue/${orderId}/printed`);
   }
 }

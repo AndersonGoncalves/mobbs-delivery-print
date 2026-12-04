@@ -14,6 +14,8 @@ function buildBffClient(overrides: Partial<BffClient> = {}): BffClient {
     markPrinted: jest.fn().mockResolvedValue(undefined),
     fetchPendingFiscalReceipts: jest.fn().mockResolvedValue({ orders: [] }),
     markFiscalPrinted: jest.fn().mockResolvedValue(undefined),
+    fetchPendingCancelNotices: jest.fn().mockResolvedValue({ orders: [] }),
+    markCancelNoticePrinted: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   } as BffClient;
 }
@@ -97,3 +99,43 @@ describe('runPollCycle (specs/0139-impressao-automatica-bridge REQ-9/REQ-10)', (
     expect(result).toEqual({ pollIntervalSeconds: 15, printedCount: 0, failedCount: 0 });
   });
 });
+
+describe('runPollCycle — specs/0249 S68 (aviso de cancelamento)', () => {
+  const noOrders = { fetchPendingOrders: jest.fn().mockResolvedValue({ pollIntervalSeconds: 10, orders: [] }) };
+
+  it('imprime o aviso de cancelamento e só confirma depois de imprimir', async () => {
+    const bffClient = buildBffClient({
+      ...noOrders,
+      fetchPendingCancelNotices: jest.fn().mockResolvedValue({ orders: [{ orderId: 'o-51', lines: [{ text: 'PEDIDO #51 CANCELADO' }] }] }),
+    });
+    const printer = buildPrinter();
+
+    const result = await runPollCycle(bffClient, printer, () => undefined);
+
+    expect(printer.print).toHaveBeenCalledWith([{ text: 'PEDIDO #51 CANCELADO' }]);
+    expect(bffClient.markCancelNoticePrinted).toHaveBeenCalledWith('o-51');
+    expect(result.printedCount).toBe(1);
+  });
+
+  it('aviso que falha ao imprimir não é confirmado (tenta de novo no próximo ciclo)', async () => {
+    const bffClient = buildBffClient({
+      ...noOrders,
+      fetchPendingCancelNotices: jest.fn().mockResolvedValue({ orders: [{ orderId: 'o-51', lines: [{ text: 'x' }] }] }),
+    });
+    const result = await runPollCycle(bffClient, buildPrinter({ print: jest.fn().mockRejectedValue(new Error('sem papel')) }), () => undefined);
+
+    expect(bffClient.markCancelNoticePrinted).not.toHaveBeenCalled();
+    expect(result.failedCount).toBe(1);
+  });
+
+  it('servidor sem a fila de avisos (ex.: 404) não derruba o ciclo das comandas', async () => {
+    const logs: string[] = [];
+    const bffClient = buildBffClient({ fetchPendingCancelNotices: jest.fn().mockRejectedValue(new Error('Request failed with status code 404')) });
+
+    const result = await runPollCycle(bffClient, buildPrinter(), (message) => logs.push(message));
+
+    expect(result).toEqual({ pollIntervalSeconds: 10, printedCount: 2, failedCount: 0 });
+    expect(logs.some((message) => message.includes('avisos de cancelamento'))).toBe(true);
+  });
+});
+

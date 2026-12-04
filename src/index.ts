@@ -1,6 +1,6 @@
 import { config as loadDotenv } from 'dotenv';
 import { loadConfig } from './config';
-import { resolveConfigDir, ensureConfigured } from './setup';
+import { resolveConfigDir, ensureConfigured, ensureConfigFilePrivate } from './setup';
 import { describePollError } from './environment';
 import { BffClient } from './bffClient';
 import { createPrinter } from './printer';
@@ -28,6 +28,8 @@ async function main() {
   const configDir = resolveConfigDir();
   // Pedido do usuário (02/12/2026) — `.env` (produção) ou `.env-hml` (homologação), escolhido por `ensureConfigured`.
   const envPath = await ensureConfigured(configDir);
+  // specs/0249 S67 — arquivo de versões antigas (664) passa a ser legível só pelo usuário.
+  await ensureConfigFilePrivate(envPath);
   loadDotenv({ path: envPath });
   console.log(`Configuração: ${envPath}`);
 

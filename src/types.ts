@@ -38,3 +38,8 @@ export interface PendingOrdersResponse {
 export interface PendingFiscalReceiptsResponse {
   orders: PendingOrder[];
 }
+
+/** specs/0249 S68 — avisos "PEDIDO #N CANCELADO" de pedidos que já tinham saído na impressora. */
+export interface PendingCancelNoticesResponse {
+  orders: PendingOrder[];
+}
