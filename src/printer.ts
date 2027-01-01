@@ -81,7 +81,19 @@ export function createPrinter(config: Pick<Config, 'printerInterface' | 'printer
         // da NFCe: cabe mais caracteres na mesma largura física do papel do que a Fonte A normal.
         if (line.small) thermalPrinter.setTypeFontB();
         if (line.bold) thermalPrinter.bold(true);
-        if (line.text === '') {
+        if (line.row) {
+          // specs/0385 REQ-14 — valor na ponta direita, na largura configurada; se não couber, nome numa linha e o
+          // valor embaixo, encostado à direita (o `leftRight()` da lib só grudaria os dois).
+          const { left, right } = line.row;
+          if (left.length + 1 + right.length <= thermalPrinter.getWidth()) {
+            thermalPrinter.leftRight(left, right);
+          } else {
+            thermalPrinter.println(left);
+            thermalPrinter.alignRight();
+            thermalPrinter.println(right);
+            thermalPrinter.alignLeft();
+          }
+        } else if (line.text === '') {
           thermalPrinter.newLine();
         } else if (line.small || line.noWrap) {
           // Pedido explícito do usuário (16/11/2026) — achado real: `println()` da própria lib
