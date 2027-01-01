@@ -21,6 +21,9 @@ export interface ReceiptLine {
    * linha "Protocolo de autorizacao: {protocolo}  {data}", que ultrapassa 48 caracteres em Fonte A
    * normal mesmo. */
   noWrap?: boolean;
+  /** specs/0385 REQ-14 — nome à esquerda e valor à direita (`leftRight()` na largura real da impressora). `text` traz a
+   * linha inteira, usada se não houver `row` (BFF antigo). */
+  row?: { left: string; right: string };
 }
 
 export interface PendingOrder {

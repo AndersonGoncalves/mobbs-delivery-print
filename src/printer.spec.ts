@@ -3,6 +3,9 @@ const mockPrinter = {
   clear: jest.fn(),
   alignLeft: jest.fn(),
   alignCenter: jest.fn(),
+  alignRight: jest.fn(),
+  leftRight: jest.fn(),
+  getWidth: jest.fn(() => 48),
   bold: jest.fn(),
   println: jest.fn(),
   newLine: jest.fn(),
@@ -85,6 +88,31 @@ describe('createPrinter (specs/0139-impressao-automatica-bridge REQ-9/REQ-11)', 
     expect(mockPrinter.println).not.toHaveBeenCalledWith('');
     expect(mockPrinter.println).toHaveBeenCalledWith('ITENS (1)');
     expect(mockPrinter.println).toHaveBeenCalledWith('TOTAL: R$1,00');
+  });
+
+  // specs/0385 REQ-14 — item e totais com o valor na ponta direita (leftRight na largura da impressora).
+  it('imprime a linha com "row" via leftRight(), em negrito quando bold, sem usar o text', async () => {
+    const printer = createPrinter({ printerInterface: 'printer:POS-80', printerType: 'epson' });
+
+    await printer.print([{ text: 'TOTAL: R$70,00', bold: true, row: { left: 'TOTAL:', right: 'R$70,00' } }]);
+
+    expect(mockPrinter.leftRight).toHaveBeenCalledWith('TOTAL:', 'R$70,00');
+    expect(mockPrinter.println).not.toHaveBeenCalled();
+    expect(mockPrinter.bold).toHaveBeenNthCalledWith(1, true);
+    expect(mockPrinter.bold).toHaveBeenNthCalledWith(2, false);
+  });
+
+  it('linha com "row" que não cabe: nome numa linha e o valor embaixo, à direita', async () => {
+    const printer = createPrinter({ printerInterface: 'printer:POS-80', printerType: 'epson' });
+    const left = `# ${'Pizza grande de calabresa com borda recheada'}`;
+
+    await printer.print([{ text: `${left} R$89,90`, row: { left, right: 'R$89,90' } }]);
+
+    expect(mockPrinter.leftRight).not.toHaveBeenCalled();
+    expect(mockPrinter.println).toHaveBeenNthCalledWith(1, left);
+    expect(mockPrinter.println).toHaveBeenNthCalledWith(2, 'R$89,90');
+    expect(mockPrinter.alignRight.mock.invocationCallOrder[0]).toBeLessThan(mockPrinter.println.mock.invocationCallOrder[1]);
+    expect(mockPrinter.alignLeft).toHaveBeenCalled();
   });
 
   // Pedido explícito do usuário (16/11/2026) — Fonte B só pra chave de acesso da NFCe, pra caber
